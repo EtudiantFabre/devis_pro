@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'dart:io' as io;
 import '../database/database_helper.dart';
 import '../models/entreprise.dart';
 import '../theme/app_theme.dart';
@@ -20,6 +22,7 @@ class _EnterpriseScreenState extends State<EnterpriseScreen> {
   final _adresse = TextEditingController();
   final _siret = TextEditingController();
   final _tvaIntracom = TextEditingController();
+  String? _logoPath;
 
   Entreprise? _current;
   bool _loading = true;
@@ -41,6 +44,7 @@ class _EnterpriseScreenState extends State<EnterpriseScreen> {
       _adresse.text = _current!.adresse ?? '';
       _siret.text = _current!.siret ?? '';
       _tvaIntracom.text = _current!.tvaIntracom ?? '';
+      _logoPath = _current!.logoPath;
     }
     setState(() => _loading = false);
   }
@@ -55,7 +59,9 @@ class _EnterpriseScreenState extends State<EnterpriseScreen> {
       telephone: _telephone.text.trim().isEmpty ? null : _telephone.text.trim(),
       adresse: _adresse.text.trim().isEmpty ? null : _adresse.text.trim(),
       siret: _siret.text.trim().isEmpty ? null : _siret.text.trim(),
-      tvaIntracom: _tvaIntracom.text.trim().isEmpty ? null : _tvaIntracom.text.trim(),
+      tvaIntracom:
+          _tvaIntracom.text.trim().isEmpty ? null : _tvaIntracom.text.trim(),
+      logoPath: _logoPath,
       dateCreation: _current?.dateCreation ?? DateTime.now(),
     );
 
@@ -111,37 +117,109 @@ class _EnterpriseScreenState extends State<EnterpriseScreen> {
                           children: [
                             TextFormField(
                               controller: _nom,
-                              decoration: const InputDecoration(labelText: 'Nom de l\'entreprise *'),
-                              validator: (v) => (v == null || v.trim().isEmpty) ? 'Champ requis' : null,
+                              decoration: const InputDecoration(
+                                  labelText: 'Nom de l\'entreprise *'),
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? 'Champ requis'
+                                  : null,
                             ),
                             const SizedBox(height: 12),
                             TextFormField(
                               controller: _email,
-                              decoration: const InputDecoration(labelText: 'Email'),
+                              decoration:
+                                  const InputDecoration(labelText: 'Email'),
                               keyboardType: TextInputType.emailAddress,
                             ),
                             const SizedBox(height: 12),
                             TextFormField(
                               controller: _telephone,
-                              decoration: const InputDecoration(labelText: 'Téléphone'),
+                              decoration:
+                                  const InputDecoration(labelText: 'Téléphone'),
                               keyboardType: TextInputType.phone,
                             ),
                             const SizedBox(height: 12),
                             TextFormField(
                               controller: _adresse,
-                              decoration: const InputDecoration(labelText: 'Adresse'),
+                              decoration:
+                                  const InputDecoration(labelText: 'Adresse'),
                               maxLines: 2,
                             ),
                             const SizedBox(height: 12),
                             TextFormField(
                               controller: _siret,
-                              decoration: const InputDecoration(labelText: 'SIRET'),
+                              decoration:
+                                  const InputDecoration(labelText: 'SIRET'),
                             ),
                             const SizedBox(height: 12),
                             TextFormField(
                               controller: _tvaIntracom,
-                              decoration: const InputDecoration(labelText: 'TVA intracom (FRxx...)'),
+                              decoration: const InputDecoration(
+                                  labelText: 'TVA intracom (FRxx...)'),
                             ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _logoPath == null || _logoPath!.isEmpty
+                                        ? 'Aucun logo sélectionné'
+                                        : 'Logo sélectionné',
+                                    style:
+                                        Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: () async {
+                                    final result = await FilePicker.platform.pickFiles(
+                                      type: FileType.custom,
+                                      allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'],
+                                      allowMultiple: false, 
+                                      withData: false,
+                                    );
+                                    final path =
+                                        result?.files.isNotEmpty == true
+                                            ? result!.files.single.path
+                                            : null;
+                                    if (path != null && path.isNotEmpty) {
+                                      setState(() => _logoPath = path);
+                                    }
+                                  },
+                                  icon: const Icon(Icons.image),
+                                  label: Text(
+                                      _logoPath == null || _logoPath!.isEmpty
+                                          ? 'Sélectionner un logo'
+                                          : 'Modifier le logo'),
+                                ),
+                              ],
+                            ),
+                            if (_logoPath != null && _logoPath!.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: io.File(_logoPath!).existsSync()
+                                          ? Image.file(
+                                              io.File(_logoPath!),
+                                              width: 56,
+                                              height: 56,
+                                              fit: BoxFit.cover,
+                                            )
+                                          : const Icon(
+                                              Icons.image_not_supported,
+                                              size: 40,
+                                              color: Colors.grey),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    const Icon(Icons.check_circle,
+                                        color: Colors.green),
+                                    const SizedBox(width: 8),
+                                    Expanded(child: Text(_logoPath!)),
+                                  ],
+                                ),
+                              ),
                             const SizedBox(height: 16),
                             SizedBox(
                               width: double.infinity,
@@ -158,7 +236,10 @@ class _EnterpriseScreenState extends State<EnterpriseScreen> {
                     const SizedBox(height: 8),
                     Text(
                       'Ces informations apparaîtront en en-tête de tous vos devis.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.textSecondary),
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: AppTheme.textSecondary),
                     )
                   ],
                 ),
@@ -167,5 +248,3 @@ class _EnterpriseScreenState extends State<EnterpriseScreen> {
     );
   }
 }
-
-

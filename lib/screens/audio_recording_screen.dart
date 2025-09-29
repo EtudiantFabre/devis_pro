@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
@@ -19,6 +20,7 @@ class AudioRecordingScreen extends StatefulWidget {
 class _AudioRecordingScreenState extends State<AudioRecordingScreen> {
   final AudioRecordingService _audioService = AudioRecordingService();
   final AudioPlayer _player = AudioPlayer();
+  StreamSubscription<PlayerState>? _playerStateSub;
 
   bool _isRecording = false;
   bool _isLoading = false;
@@ -31,12 +33,33 @@ class _AudioRecordingScreenState extends State<AudioRecordingScreen> {
   void initState() {
     super.initState();
     _loadRecordings();
+    // Ecouteur unique de l'état du lecteur pour gérer la fin de lecture
+    _playerStateSub = _player.playerStateStream.listen((state) async {
+      if (!mounted) return;
+      final bool isPlaying = state.playing;
+      final bool isCompleted = state.processingState == ProcessingState.completed;
+      if (isCompleted) {
+        try {
+          await _player.stop();
+          await _player.seek(Duration.zero);
+        } catch (_) {}
+        setState(() {
+          _isPlaying = false;
+          _currentPlayingPath = null;
+        });
+      } else {
+        setState(() {
+          _isPlaying = isPlaying;
+        });
+      }
+    });
   }
 
   @override
   void dispose() {
     _audioService.dispose();
     _player.dispose();
+    _playerStateSub?.cancel();
     super.dispose();
   }
 
@@ -148,23 +171,14 @@ class _AudioRecordingScreenState extends State<AudioRecordingScreen> {
   Future<void> _togglePlay(AudioFile recording) async {
     try {
       if (_currentPlayingPath != recording.path) {
+        // Arrêter toute lecture en cours et désactiver la boucle
+        await _player.stop();
+        await _player.setLoopMode(LoopMode.off);
         await _player.setFilePath(recording.path);
         _currentPlayingPath = recording.path;
         await _player.play();
         setState(() {
           _isPlaying = true;
-        });
-        _player.playerStateStream.listen((state) {
-          if (!mounted) return;
-          final playing = state.playing;
-          final completed = state.processingState == ProcessingState.completed;
-          setState(() {
-            _isPlaying = playing && !completed;
-            if (completed) {
-              _player.seek(Duration.zero);
-              _currentPlayingPath = null;
-            }
-          });
         });
       } else {
         if (_isPlaying) {

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../services/settings_service.dart';
 import '../database/database_helper.dart';
 import '../models/devis.dart';
+import '../models/entreprise.dart';
 import '../models/item_devis.dart';
 import '../theme/app_theme.dart';
 import '../services/pdf_service.dart';
@@ -21,23 +22,26 @@ class QuoteDetailScreen extends StatefulWidget {
 class _QuoteDetailScreenState extends State<QuoteDetailScreen> {
   final DatabaseHelper _dbHelper = DatabaseHelper();
   List<ItemDevis> _items = [];
+  Entreprise? _entreprise;
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _loadQuoteItems();
+    _loadAll();
   }
 
-  Future<void> _loadQuoteItems() async {
+  Future<void> _loadAll() async {
     setState(() {
       _isLoading = true;
     });
 
     try {
       final items = await _dbHelper.getItemsDevis(widget.quote.id!);
+      final entreprises = await _dbHelper.getAllEntreprises();
       setState(() {
         _items = items;
+        _entreprise = entreprises.isNotEmpty ? entreprises.first : null;
         _isLoading = false;
       });
     } catch (e) {
@@ -90,7 +94,7 @@ class _QuoteDetailScreenState extends State<QuoteDetailScreen> {
       final pdfFile = await pdfService.generateQuotePDF(
         widget.quote,
         _items,
-        entreprise: null,
+        entreprise: _entreprise,
         style: style,
       );
       if (mounted) {
@@ -171,6 +175,7 @@ class _QuoteDetailScreenState extends State<QuoteDetailScreen> {
           quote: widget.quote,
           items: _items,
           style: style,
+          entreprise: _entreprise ?? Entreprise(nom: 'Votre entreprise', dateCreation: DateTime.now()),
         ),
       ),
     ).then((selectedStyle) {
@@ -187,6 +192,7 @@ class _QuoteDetailScreenState extends State<QuoteDetailScreen> {
         widget.quote,
         _items,
         style: style,
+        entreprise: _entreprise,
       );
       if (mounted) {
         await pdfService.sharePDF(pdfFile, '');

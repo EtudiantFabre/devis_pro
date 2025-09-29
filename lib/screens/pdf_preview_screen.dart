@@ -4,12 +4,15 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'dart:typed_data';
 import '../services/pdf_service.dart';
+import '../services/settings_service.dart';
 import '../models/devis.dart';
+import '../models/entreprise.dart';
 import '../models/item_devis.dart';
 import '../theme/app_theme.dart';
 
 class PdfPreviewScreen extends StatelessWidget {
   final Devis quote;
+  final Entreprise entreprise;
   final List<ItemDevis> items;
   final PdfTemplateStyle style;
 
@@ -18,10 +21,13 @@ class PdfPreviewScreen extends StatelessWidget {
     required this.quote,
     required this.items,
     required this.style,
+    required this.entreprise,
   });
 
   @override
   Widget build(BuildContext context) {
+    final settings = SettingsService();
+    // On suppose que SettingsService est déjà chargé en amont dans l'app; sinon, fallback sur valeurs par défaut
     return Scaffold(
       appBar: AppBar(
         title: Text('Aperçu - ${_getStyleName(style)}'),
@@ -34,8 +40,9 @@ class PdfPreviewScreen extends StatelessWidget {
                 final pdfFile = await pdfService.generateQuotePDF(
                   quote,
                   items,
-                  entreprise: null,
+                  entreprise: entreprise,
                   style: style,
+                  currencySymbol: settings.currencySymbol,
                 );
                 await pdfService.sharePDF(pdfFile, '');
                 if (context.mounted) {
@@ -130,7 +137,7 @@ class PdfPreviewScreen extends StatelessWidget {
                     final pdfFile = await pdfService.generateQuotePDF(
                       quote,
                       items,
-                      entreprise: null,
+                      entreprise: entreprise,
                       style: style,
                     );
                     await pdfService.sharePDF(pdfFile, '');
@@ -180,11 +187,13 @@ class PdfPreviewScreen extends StatelessWidget {
   Future<Uint8List> _generatePreviewPDF() async {
     // Use PdfService to ensure preview matches final renderer
     final service = PdfService();
+    final settings = SettingsService();
     final file = await service.generateQuotePDF(
       quote,
       items,
-      entreprise: null,
+      entreprise: entreprise,
       style: style,
+      currencySymbol: settings.currencySymbol,
     );
     return file.readAsBytes();
   }

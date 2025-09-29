@@ -45,5 +45,3 @@ class SettingsService extends ChangeNotifier {
     }
   }
 }
-
-

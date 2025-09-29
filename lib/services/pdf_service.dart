@@ -17,26 +17,40 @@ class PdfService {
     List<ItemDevis> items, {
     Entreprise? entreprise,
     PdfTemplateStyle? style,
+    String? currencySymbol,
   }) async {
     final pdf = pw.Document();
 
     // Créer le PDF
-    pdf.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        build: (pw.Context context) {
-          final resolved = style ?? _resolveStyleFromTemplate(devis.templateType);
-          switch (resolved) {
-            case PdfTemplateStyle.autoEntrepreneur:
-              return _buildAutoEntrepreneur(devis, items, entreprise);
-            case PdfTemplateStyle.services:
-              return _buildServices(devis, items, entreprise);
-            case PdfTemplateStyle.batiment:
-              return _buildBatiment(devis, items, entreprise);
-          }
-        },
-      ),
-    );
+    final resolved = style ?? _resolveStyleFromTemplate(devis.templateType);
+    if (resolved == PdfTemplateStyle.autoEntrepreneur) {
+      pdf.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4,
+          build: (pw.Context context) => _buildAutoEntrepreneurMulti(
+              devis, items, entreprise,
+              currencySymbol: currencySymbol),
+          footer: (pw.Context context) =>
+              _buildAutoEntrepreneurFooter(entreprise),
+        ),
+      );
+    } else {
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          build: (pw.Context context) {
+            switch (resolved) {
+              case PdfTemplateStyle.autoEntrepreneur:
+                return pw.SizedBox();
+              case PdfTemplateStyle.services:
+                return _buildServices(devis, items, entreprise);
+              case PdfTemplateStyle.batiment:
+                return _buildBatiment(devis, items, entreprise);
+            }
+          },
+        ),
+      );
+    }
 
     // Sauvegarder le fichier
     final output = await getTemporaryDirectory();
@@ -67,35 +81,153 @@ class PdfService {
   }
 
   // ======= Templates =======
-  pw.Widget _buildAutoEntrepreneur(Devis devis, List<ItemDevis> items, Entreprise? ent) {
-    return pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.start,
-      children: [
-        _buildHeaderWithEntreprise(ent),
-        pw.SizedBox(height: 16),
-        pw.Row(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
+  List<pw.Widget> _buildAutoEntrepreneurMulti(
+      Devis devis, List<ItemDevis> items, Entreprise? ent,
+      {String? currencySymbol}) {
+    final date = DateFormat('dd/MM/yyyy').format(devis.dateCreation);
+    final valid = DateFormat('dd/MM/yyyy').format(devis.dateEcheance);
+
+    return [
+      // En-tête
+      pw.Header(
+        level: 0,
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
-            pw.Expanded(child: _buildClientInfo(devis)),
-            pw.SizedBox(width: 12),
-            pw.Expanded(child: _buildQuoteInfo(devis)),
+            pw.Row(children: [
+              if (_hasLogo(ent)) ...[
+                pw.Container(
+                  width: 48,
+                  height: 48,
+                  margin: const pw.EdgeInsets.only(right: 12),
+                  child: pw.Image(_logoImage(ent!), fit: pw.BoxFit.contain),
+                ),
+              ],
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(ent?.nom ?? 'Votre entreprise',
+                      style: pw.TextStyle(
+                          fontSize: 18, fontWeight: pw.FontWeight.bold)),
+                  if (ent?.adresse != null) pw.Text(ent!.adresse!),
+                  if (ent?.telephone != null) pw.Text(ent!.telephone!),
+                  if (ent?.email != null) pw.Text(ent!.email!),
+                ],
+              ),
+            ]),
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text('Devis n° ${devis.numero}',
+                    style: pw.TextStyle(
+                        fontSize: 14, fontWeight: pw.FontWeight.bold)),
+                pw.Text('Date : $date'),
+                pw.Text('Valide jusqu\'au : $valid'),
+              ],
+            ),
           ],
         ),
-        pw.SizedBox(height: 16),
-        _buildItemsTable(items),
-        pw.SizedBox(height: 16),
-        _buildTotalsWithTva(devis, items, noteAETva: true),
-        if (devis.notes != null && devis.notes!.isNotEmpty) ...[
-          pw.SizedBox(height: 12),
-          _buildNotes(devis.notes!),
+      ),
+
+      pw.SizedBox(height: 20),
+
+      // Infos client / fournisseur
+      pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text('Émis par :',
+                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+              pw.Text(ent?.nom ?? 'Votre entreprise'),
+              if (ent?.telephone != null)
+                pw.Text('Téléphone : ${ent!.telephone!}'),
+              if (ent?.email != null) pw.Text('Email : ${ent!.email!}'),
+            ],
+          ),
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text('Destinataire :',
+                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+              pw.Text(devis.client?.nom ?? 'Client'),
+              if (devis.client?.adresse != null)
+                pw.Text(devis.client!.adresse!),
+              if (devis.client?.telephone != null)
+                pw.Text(devis.client!.telephone!),
+              if (devis.client?.email != null) pw.Text(devis.client!.email!),
+            ],
+          ),
         ],
-        pw.SizedBox(height: 12),
-        _buildFooter(),
-      ],
+      ),
+
+      pw.SizedBox(height: 30),
+
+      // Tableau des produits/services
+      _buildItemsTableServices(devis, items, currencySymbol: currencySymbol),
+
+      pw.SizedBox(height: 20),
+
+      // Totaux
+      _buildTotalsServices(devis, items, currencySymbol: currencySymbol),
+
+      pw.SizedBox(height: 30),
+
+      // Signature
+      _buildSignatureBox(),
+
+      pw.SizedBox(height: 50),
+
+      // Le footer est géré via le paramètre footer de MultiPage pour rester en bas
+    ];
+  }
+
+  pw.Widget _buildAutoEntrepreneurFooter(Entreprise? ent) {
+    return pw.Container(
+      padding: const pw.EdgeInsets.only(top: 8),
+      child: pw.Column(
+        mainAxisSize: pw.MainAxisSize.min,
+        children: [
+          pw.Divider(),
+          pw.SizedBox(height: 4),
+          pw.Text(
+            ent?.nom != null && ent?.adresse != null
+                ? '${ent!.nom} - ${ent.adresse}'
+                : (ent?.nom ?? 'Votre entreprise'),
+            style: const pw.TextStyle(fontSize: 9),
+          ),
+          pw.Text('Banque :  | IBAN :  | SWIFT/BIC : ',
+              style: const pw.TextStyle(fontSize: 9)),
+          pw.Text(
+            '${ent?.siret != null ? 'SIREN : ${ent!.siret!}' : ''}'
+            '${(ent?.siret != null && ent?.tvaIntracom != null) ? ' | ' : ''}'
+            '${ent?.tvaIntracom != null ? 'N° TVA intra. : ${ent!.tvaIntracom!}' : ''}',
+            style: const pw.TextStyle(fontSize: 9),
+          ),
+        ],
+      ),
     );
   }
 
-  pw.Widget _buildServices(Devis devis, List<ItemDevis> items, Entreprise? ent) {
+  bool _hasLogo(Entreprise? ent) {
+    try {
+      if (ent?.logoPath == null || ent!.logoPath!.trim().isEmpty) return false;
+      final f = File(ent.logoPath!);
+      return f.existsSync();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  pw.MemoryImage _logoImage(Entreprise ent) {
+    final bytes = File(ent.logoPath!).readAsBytesSync();
+    return pw.MemoryImage(bytes);
+  }
+
+  pw.Widget _buildServices(
+      Devis devis, List<ItemDevis> items, Entreprise? ent) {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -118,12 +250,22 @@ class PdfService {
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text('Client :', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                    pw.Text('Client :',
+                        style: pw.TextStyle(
+                            fontSize: 12, fontWeight: pw.FontWeight.bold)),
                     pw.SizedBox(height: 6),
-                    pw.Text(devis.client?.nom ?? 'Client inconnu', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
-                    if (devis.client?.adresse != null) pw.Text(devis.client!.adresse!, style: const pw.TextStyle(fontSize: 10)),
-                    if (devis.client?.telephone != null) pw.Text(devis.client!.telephone!, style: const pw.TextStyle(fontSize: 10)),
-                    if (devis.client?.email != null) pw.Text(devis.client!.email!, style: const pw.TextStyle(fontSize: 10)),
+                    pw.Text(devis.client?.nom ?? 'Client inconnu',
+                        style: pw.TextStyle(
+                            fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                    if (devis.client?.adresse != null)
+                      pw.Text(devis.client!.adresse!,
+                          style: const pw.TextStyle(fontSize: 10)),
+                    if (devis.client?.telephone != null)
+                      pw.Text(devis.client!.telephone!,
+                          style: const pw.TextStyle(fontSize: 10)),
+                    if (devis.client?.email != null)
+                      pw.Text(devis.client!.email!,
+                          style: const pw.TextStyle(fontSize: 10)),
                   ],
                 ),
               ),
@@ -169,7 +311,8 @@ class PdfService {
     );
   }
 
-  pw.Widget _buildBatiment(Devis devis, List<ItemDevis> items, Entreprise? ent) {
+  pw.Widget _buildBatiment(
+      Devis devis, List<ItemDevis> items, Entreprise? ent) {
     return pw.Container(
       padding: const pw.EdgeInsets.all(20),
       decoration: pw.BoxDecoration(
@@ -226,11 +369,20 @@ class PdfService {
                     color: PdfColors.blue800,
                   ),
                 ),
-                if (ent?.adresse != null) pw.Text(ent!.adresse!, style: const pw.TextStyle(fontSize: 10)),
-                if (ent?.telephone != null) pw.Text(ent!.telephone!, style: const pw.TextStyle(fontSize: 10)),
-                if (ent?.email != null) pw.Text(ent!.email!, style: const pw.TextStyle(fontSize: 10)),
-                if (ent?.siret != null) pw.Text('SIRET: ${ent!.siret!}', style: const pw.TextStyle(fontSize: 10)),
-                if (ent?.tvaIntracom != null) pw.Text('TVA: ${ent!.tvaIntracom!}', style: const pw.TextStyle(fontSize: 10)),
+                if (ent?.adresse != null)
+                  pw.Text(ent!.adresse!,
+                      style: const pw.TextStyle(fontSize: 10)),
+                if (ent?.telephone != null)
+                  pw.Text(ent!.telephone!,
+                      style: const pw.TextStyle(fontSize: 10)),
+                if (ent?.email != null)
+                  pw.Text(ent!.email!, style: const pw.TextStyle(fontSize: 10)),
+                if (ent?.siret != null)
+                  pw.Text('SIRET: ${ent!.siret!}',
+                      style: const pw.TextStyle(fontSize: 10)),
+                if (ent?.tvaIntracom != null)
+                  pw.Text('TVA: ${ent!.tvaIntracom!}',
+                      style: const pw.TextStyle(fontSize: 10)),
               ],
             ),
           ),
@@ -434,59 +586,63 @@ class PdfService {
             ),
             // Lignes des articles
             ...items.map((item) => pw.TableRow(
-              children: [
-                pw.Padding(
-                  padding: const pw.EdgeInsets.all(8),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        item.nom,
-                        style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+                  children: [
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(8),
+                      child: pw.Column(
+                        crossAxisAlignment: pw.CrossAxisAlignment.start,
+                        children: [
+                          pw.Text(
+                            item.nom,
+                            style: pw.TextStyle(
+                                fontSize: 12, fontWeight: pw.FontWeight.bold),
+                          ),
+                          if (item.description.isNotEmpty) ...[
+                            pw.SizedBox(height: 2),
+                            pw.Text(
+                              item.description,
+                              style: pw.TextStyle(
+                                  fontSize: 10, color: PdfColors.grey600),
+                            ),
+                          ],
+                        ],
                       ),
-                      if (item.description.isNotEmpty) ...[
-                        pw.SizedBox(height: 2),
-                        pw.Text(
-                          item.description,
-                          style: pw.TextStyle(fontSize: 10, color: PdfColors.grey600),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                pw.Padding(
-                  padding: const pw.EdgeInsets.all(8),
-                  child: pw.Text(
-                    '${item.quantite}${item.unite != null ? ' ${item.unite}' : ''}',
-                    style: pw.TextStyle(fontSize: 12),
-                    textAlign: pw.TextAlign.center,
-                  ),
-                ),
-                pw.Padding(
-                  padding: const pw.EdgeInsets.all(8),
-                  child: pw.Text(
-                    _formatCurrency(item.prixUnitaire),
-                    style: pw.TextStyle(fontSize: 12),
-                    textAlign: pw.TextAlign.right,
-                  ),
-                ),
-                pw.Padding(
-                  padding: const pw.EdgeInsets.all(8),
-                  child: pw.Text(
-                    _formatCurrency(item.total),
-                    style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
-                    textAlign: pw.TextAlign.right,
-                  ),
-                ),
-              ],
-            )),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(8),
+                      child: pw.Text(
+                        '${item.quantite}${item.unite != null ? ' ${item.unite}' : ''}',
+                        style: pw.TextStyle(fontSize: 12),
+                        textAlign: pw.TextAlign.center,
+                      ),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(8),
+                      child: pw.Text(
+                        _formatCurrency(item.prixUnitaire),
+                        style: pw.TextStyle(fontSize: 12),
+                        textAlign: pw.TextAlign.right,
+                      ),
+                    ),
+                    pw.Padding(
+                      padding: const pw.EdgeInsets.all(8),
+                      child: pw.Text(
+                        _formatCurrency(item.total),
+                        style: pw.TextStyle(
+                            fontSize: 12, fontWeight: pw.FontWeight.bold),
+                        textAlign: pw.TextAlign.right,
+                      ),
+                    ),
+                  ],
+                )),
           ],
         ),
       ],
     );
   }
 
-  pw.Widget _buildTotalsWithTva(Devis devis, List<ItemDevis> items, {bool noteAETva = false}) {
+  pw.Widget _buildTotalsWithTva(Devis devis, List<ItemDevis> items,
+      {bool noteAETva = false}) {
     final totalHT = items.fold<double>(0.0, (sum, i) => sum + i.total);
     final applyTva = devis.tvaApplicable && (devis.tvaRate ?? 0) > 0;
     final tva = applyTva ? totalHT * (devis.tvaRate! / 100.0) : 0.0;
@@ -504,9 +660,11 @@ class PdfService {
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.end,
             children: [
-              pw.Text('Sous-total HT: ', style: const pw.TextStyle(fontSize: 12)),
+              pw.Text('Sous-total HT: ',
+                  style: const pw.TextStyle(fontSize: 12)),
               pw.SizedBox(width: 8),
-              pw.Text(_formatCurrency(totalHT), style: const pw.TextStyle(fontSize: 12)),
+              pw.Text(_formatCurrency(totalHT),
+                  style: const pw.TextStyle(fontSize: 12)),
             ],
           ),
           if (applyTva) ...[
@@ -514,9 +672,11 @@ class PdfService {
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.end,
               children: [
-                pw.Text('TVA (${devis.tvaRate!.toStringAsFixed(2)}%): ', style: const pw.TextStyle(fontSize: 12)),
+                pw.Text('TVA (${devis.tvaRate!.toStringAsFixed(2)}%): ',
+                    style: const pw.TextStyle(fontSize: 12)),
                 pw.SizedBox(width: 8),
-                pw.Text(_formatCurrency(tva), style: const pw.TextStyle(fontSize: 12)),
+                pw.Text(_formatCurrency(tva),
+                    style: const pw.TextStyle(fontSize: 12)),
               ],
             ),
           ],
@@ -524,14 +684,22 @@ class PdfService {
           pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.end,
             children: [
-              pw.Text(applyTva ? 'Total TTC: ' : 'Total: ', style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
+              pw.Text(applyTva ? 'Total TTC: ' : 'Total: ',
+                  style: pw.TextStyle(
+                      fontSize: 16, fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(width: 8),
-              pw.Text(_formatCurrency(applyTva ? totalTTC : totalHT), style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold, color: PdfColors.blue800)),
+              pw.Text(_formatCurrency(applyTva ? totalTTC : totalHT),
+                  style: pw.TextStyle(
+                      fontSize: 18,
+                      fontWeight: pw.FontWeight.bold,
+                      color: PdfColors.blue800)),
             ],
           ),
           if (noteAETva && !applyTva) ...[
             pw.SizedBox(height: 6),
-            pw.Text('TVA non applicable, art. 293 B du CGI', style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+            pw.Text('TVA non applicable, art. 293 B du CGI',
+                style:
+                    const pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
           ],
         ],
       ),
@@ -548,7 +716,8 @@ class PdfService {
         pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
-            pw.Text('Date du devis :', style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+            pw.Text('Date du devis :',
+                style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
             pw.Text(date, style: pw.TextStyle(fontSize: 10)),
           ],
         ),
@@ -556,7 +725,8 @@ class PdfService {
         pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
-            pw.Text('Référence du devis :', style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+            pw.Text('Référence du devis :',
+                style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
             pw.Text(devis.numero, style: pw.TextStyle(fontSize: 10)),
           ],
         ),
@@ -564,8 +734,12 @@ class PdfService {
         pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
-            pw.Text('Date de validité :', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-            pw.Text(valid, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+            pw.Text('Date de validité :',
+                style:
+                    pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+            pw.Text(valid,
+                style:
+                    pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
           ],
         ),
       ],
@@ -577,10 +751,13 @@ class PdfService {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        pw.Text('Informations additionnelles :', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+        pw.Text('Informations additionnelles :',
+            style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
         pw.SizedBox(height: 4),
         pw.Text(
-          hasNotes ? devis.notes!.trim() : 'Service après-vente - Garantie : 1 an.\nDate de début de la prestation : ${DateFormat('dd/MM/yyyy').format(devis.dateCreation)}',
+          hasNotes
+              ? devis.notes!.trim()
+              : 'Service après-vente - Garantie : 1 an.\nDate de début de la prestation : ${DateFormat('dd/MM/yyyy').format(devis.dateCreation)}',
           style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
         ),
         pw.SizedBox(height: 8),
@@ -590,15 +767,16 @@ class PdfService {
     );
   }
 
-  pw.Widget _buildItemsTableServices(Devis devis, List<ItemDevis> items) {
+  pw.Widget _buildItemsTableServices(Devis devis, List<ItemDevis> items,
+      {String? currencySymbol}) {
     final rate = (devis.tvaApplicable ? (devis.tvaRate ?? 0) : 0).toDouble();
 
     pw.TableRow headerCell(String label) => pw.TableRow(
-      decoration: pw.BoxDecoration(color: PdfColors.orange300),
-      children: [
-        for (final text in [label]) pw.SizedBox.shrink(),
-      ],
-    );
+          decoration: pw.BoxDecoration(color: PdfColors.orange300),
+          children: [
+            for (final text in [label]) pw.SizedBox.shrink(),
+          ],
+        );
 
     return pw.Table(
       border: pw.TableBorder.all(color: PdfColors.black),
@@ -631,13 +809,19 @@ class PdfService {
           final itTTC = totalHT + itTva;
           return pw.TableRow(
             children: [
-              _cell(it.nom + (it.description.isNotEmpty ? '\n${it.description}' : ''), align: pw.TextAlign.left),
+              _cell(
+                  it.nom +
+                      (it.description.isNotEmpty ? '\n${it.description}' : ''),
+                  align: pw.TextAlign.left),
               _cell(it.quantite.toStringAsFixed(0), align: pw.TextAlign.center),
               _cell(it.unite ?? '', align: pw.TextAlign.center),
-              _cell(_formatCurrency(unitHT), align: pw.TextAlign.right),
+              _cell(_formatCurrency(unitHT, symbol: currencySymbol ?? '€'),
+                  align: pw.TextAlign.right),
               _cell(rate.toStringAsFixed(0) + ' %', align: pw.TextAlign.center),
-              _cell(_formatCurrency(itTva), align: pw.TextAlign.right),
-              _cell(_formatCurrency(itTTC), align: pw.TextAlign.right),
+              _cell(_formatCurrency(itTva, symbol: currencySymbol ?? '€'),
+                  align: pw.TextAlign.right),
+              _cell(_formatCurrency(itTTC, symbol: currencySymbol ?? '€'),
+                  align: pw.TextAlign.right),
             ],
           );
         }),
@@ -645,35 +829,59 @@ class PdfService {
     );
   }
 
-  pw.Widget _buildTotalsServices(Devis devis, List<ItemDevis> items) {
+  pw.Widget _buildTotalsServices(Devis devis, List<ItemDevis> items,
+      {String? currencySymbol}) {
     final rate = (devis.tvaApplicable ? (devis.tvaRate ?? 0) : 0).toDouble();
     final totalHT = items.fold<double>(0.0, (s, i) => s + i.total);
     final totalTVA = totalHT * (rate / 100.0);
     final totalTTC = totalHT + totalTVA;
-    final currency = NumberFormat.currency(locale: 'fr_FR', symbol: '€');
+    final currency =
+        NumberFormat.currency(locale: 'fr_FR', symbol: currencySymbol ?? '€');
 
     pw.Widget line(String label, String value, {bool bold = false}) => pw.Row(
-      mainAxisAlignment: pw.MainAxisAlignment.end,
-      children: [
-        pw.SizedBox(width: 380),
-        pw.Container(
-          padding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-          child: pw.Row(children: [
-            pw.Text(label + ' ', style: pw.TextStyle(fontSize: 12, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
-            pw.SizedBox(width: 8),
-            pw.Text(value, style: pw.TextStyle(fontSize: 12, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
-          ]),
-        ),
-      ],
-    );
+          mainAxisAlignment: pw.MainAxisAlignment.end,
+          children: [
+            //pw.SizedBox(width: 380),
+            pw.Container(
+              padding:
+                  const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+              child: pw.Row(children: [
+                pw.Text(label + ' ',
+                    style: pw.TextStyle(
+                        fontSize: 12,
+                        fontWeight:
+                            bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+                pw.SizedBox(width: 8),
+                pw.Text(value,
+                    style: pw.TextStyle(
+                        fontSize: 12,
+                        fontWeight:
+                            bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+              ]),
+            ),
+          ],
+        );
 
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.end,
       children: [
-        line('Total HT', _formatCurrency(totalHT)),
-        line('Total TVA', _formatCurrency(totalTVA)),
+        line(
+            'Total HT',
+            currency
+                .format(totalHT)
+                .replaceAll(RegExp(r'(,|\.)00(?=\s|$)'), '')),
+        line(
+            'Total TVA',
+            currency
+                .format(totalTVA)
+                .replaceAll(RegExp(r'(,|\.)00(?=\s|$)'), '')),
         pw.SizedBox(height: 6),
-        line('Total TTC', _formatCurrency(totalTTC), bold: true),
+        line(
+            'Total TTC',
+            currency
+                .format(totalTTC)
+                .replaceAll(RegExp(r'(,|\.)00(?=\s|$)'), ''),
+            bold: true),
       ],
     );
   }
@@ -705,9 +913,15 @@ class PdfService {
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text('Siège social', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                  if (ent?.adresse != null) pw.Text(ent!.adresse!, style: const pw.TextStyle(fontSize: 9)),
-                  if (ent?.siret != null) pw.Text('N° SIREN ou Siret : ${ent!.siret!}', style: const pw.TextStyle(fontSize: 9)),
+                  pw.Text('Siège social',
+                      style: pw.TextStyle(
+                          fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                  if (ent?.adresse != null)
+                    pw.Text(ent!.adresse!,
+                        style: const pw.TextStyle(fontSize: 9)),
+                  if (ent?.siret != null)
+                    pw.Text('N° SIREN ou Siret : ${ent!.siret!}',
+                        style: const pw.TextStyle(fontSize: 9)),
                 ],
               ),
             ),
@@ -715,10 +929,17 @@ class PdfService {
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text('Coordonnées', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                  if (ent?.nom != null) pw.Text(ent!.nom, style: const pw.TextStyle(fontSize: 9)),
-                  if (ent?.telephone != null) pw.Text('Téléphone : ${ent!.telephone!}', style: const pw.TextStyle(fontSize: 9)),
-                  if (ent?.email != null) pw.Text('E-mail : ${ent!.email!}', style: const pw.TextStyle(fontSize: 9)),
+                  pw.Text('Coordonnées',
+                      style: pw.TextStyle(
+                          fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                  if (ent?.nom != null)
+                    pw.Text(ent!.nom, style: const pw.TextStyle(fontSize: 9)),
+                  if (ent?.telephone != null)
+                    pw.Text('Téléphone : ${ent!.telephone!}',
+                        style: const pw.TextStyle(fontSize: 9)),
+                  if (ent?.email != null)
+                    pw.Text('E-mail : ${ent!.email!}',
+                        style: const pw.TextStyle(fontSize: 9)),
                 ],
               ),
             ),
@@ -726,9 +947,12 @@ class PdfService {
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text('Détails bancaires', style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                  pw.Text('Détails bancaires',
+                      style: pw.TextStyle(
+                          fontSize: 10, fontWeight: pw.FontWeight.bold)),
                   pw.Text('Banque :', style: const pw.TextStyle(fontSize: 9)),
-                  pw.Text('SWIFT/BIC :', style: const pw.TextStyle(fontSize: 9)),
+                  pw.Text('SWIFT/BIC :',
+                      style: const pw.TextStyle(fontSize: 9)),
                   pw.Text('IBAN :', style: const pw.TextStyle(fontSize: 9)),
                 ],
               ),
@@ -739,12 +963,15 @@ class PdfService {
     );
   }
 
-  pw.Widget _cell(String text, {bool bold = false, pw.TextAlign align = pw.TextAlign.left}) {
+  pw.Widget _cell(String text,
+      {bool bold = false, pw.TextAlign align = pw.TextAlign.left}) {
     return pw.Padding(
       padding: const pw.EdgeInsets.all(8),
       child: pw.Text(
         text,
-        style: pw.TextStyle(fontSize: 10, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal),
+        style: pw.TextStyle(
+            fontSize: 10,
+            fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal),
         textAlign: align,
       ),
     );
