@@ -5,10 +5,13 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:just_audio/just_audio.dart';
-// import 'package:ffmpeg_kit_flutter_full_gpl/ffmpeg_kit.dart';  // Temporairement désactivé
+import '../services/transcription_service.dart';
 import '../services/audio_recording_service.dart';
 import '../theme/app_theme.dart';
 import 'create_quote_screen.dart';
+import 'package:google_generative_ai/google_generative_ai.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 
 class AudioRecordingScreen extends StatefulWidget {
   const AudioRecordingScreen({super.key});
@@ -21,6 +24,106 @@ class _AudioRecordingScreenState extends State<AudioRecordingScreen> {
   final AudioRecordingService _audioService = AudioRecordingService();
   final AudioPlayer _player = AudioPlayer();
   StreamSubscription<PlayerState>? _playerStateSub;
+
+  // Add the Gemini model instance
+  // Modifiez cette partie pour utiliser un modèle simple et lister les modèles disponibles
+  // Alternative avec le modèle Flash
+  final model = GenerativeModel(
+    model: 'gemini-2.5-flash-preview-05-20', // Version Flash, plus rapide
+    apiKey: 'AIzaSyDo4bsxCs53-fFateT3SLf0CigrYf2kC24',
+  );
+  
+  // Ajoutez cette méthode pour lister les modèles disponibles
+  Future<void> _listAvailableModels() async {
+    try {
+      setState(() {
+        _isLoading = true;
+      });
+      
+      // Utiliser l'API HTTP directement pour lister les modèles
+      final client = http.Client();
+      final url = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models');
+      final response = await client.get(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': 'AIzaSyDo4bsxCs53-fFateT3SLf0CigrYf2kC24',
+        },
+      );
+      
+      if (response.statusCode == 200) {
+        final modelsData = jsonDecode(response.body);
+        print('Modèles disponibles: $modelsData');
+        
+        // Afficher les modèles dans une boîte de dialogue
+        if (mounted) {
+          _showAvailableModelsDialog(modelsData);
+        }
+      } else {
+        print('Erreur lors de la récupération des modèles: ${response.statusCode} - ${response.body}');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Erreur lors de la récupération des modèles: ${response.statusCode}')),
+          );
+        }
+      }
+      
+      setState(() {
+        _isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        _isLoading = false;
+      });
+      print('Exception lors de la récupération des modèles: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Exception lors de la récupération des modèles: $e')),
+        );
+      }
+    }
+  }
+
+  // Ajoutez cette méthode pour afficher les modèles disponibles
+  Future<void> _showAvailableModelsDialog(Map<String, dynamic> modelsData) async {
+    return showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Modèles Disponibles'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Voici la liste des modèles disponibles:',
+                style: TextStyle(fontWeight: FontWeight.w500),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.grey[100],
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.grey[300]!),
+                ),
+                child: Text(
+                  const JsonEncoder.withIndent('  ').convert(modelsData),
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Fermer'),
+          ),
+        ],
+      ),
+    );
+  }
 
   bool _isRecording = false;
   bool _isLoading = false;
@@ -37,7 +140,8 @@ class _AudioRecordingScreenState extends State<AudioRecordingScreen> {
     _playerStateSub = _player.playerStateStream.listen((state) async {
       if (!mounted) return;
       final bool isPlaying = state.playing;
-      final bool isCompleted = state.processingState == ProcessingState.completed;
+      final bool isCompleted =
+          state.processingState == ProcessingState.completed;
       if (isCompleted) {
         try {
           await _player.stop();
@@ -287,50 +391,249 @@ class _AudioRecordingScreenState extends State<AudioRecordingScreen> {
     }
   }
 
+  // In your _processWithAI method, update it to use the new transcription service
+  
   Future<void> _processWithAI(AudioFile recording) async {
-    // TODO: Implémenter le traitement IA
-    // Pour l'instant, on simule le processus
-    setState(() {
-      _isLoading = true;
-    });
-
-    // Simulation du traitement IA
-    await Future.delayed(const Duration(seconds: 3));
-
-    setState(() {
-      _isLoading = false;
-    });
-
-    if (mounted) {
-      // Afficher le texte transcrit (simulé)
-      final transcribedText = await _showTranscriptionDialog(recording);
-
-      if (transcribedText != null && transcribedText.isNotEmpty) {
-        // Naviguer vers la création de devis avec le texte
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => CreateQuoteScreen(
-              initialText: transcribedText,
+    try {
+      setState(() {
+        _isLoading = true;
+      });
+  
+      // Create a transcription service
+      final transcriptionService = TranscriptionService();
+      
+      // Show a dialog to indicate transcription is in progress
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Transcription de l\'audio en cours...')),
+        );
+      }
+      
+      // Transcribe the audio file
+      final String transcription = await transcriptionService.transcribeAudioFile(
+        File(recording.path)
+      );
+      
+      if (transcription.isEmpty || transcription.contains('Error')) {
+        throw Exception("La transcription a échoué: $transcription");
+      }
+      
+      // Show a success message
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Transcription terminée, génération du devis...')),
+        );
+      }
+  
+      // Prepare the prompt for Gemini with the transcription
+      final prompt = '''
+      Génère un devis préliminaire détaillé basé sur la transcription suivante d'une conversation avec un client:
+      
+      TRANSCRIPTION:
+      $transcription
+      
+      Crée un devis préliminaire avec la structure suivante:
+      - Informations client (nom, coordonnées, adresse)
+      - Exigences et portée du projet
+      - Liste des services demandés
+      - Calendrier estimé
+      - Estimation budgétaire approximative
+      - Demandes ou conditions spécifiques du client
+      
+      Formate la réponse de manière claire et structurée pour servir de base à la création d'un devis formel.
+      ''';
+  
+      // Generate content using Gemini
+      final content = await model.generateContent([
+        Content.text(prompt),
+      ]);
+  
+      final response = content.text;
+  
+      setState(() {
+        _isLoading = false;
+      });
+  
+      if (mounted) {
+        // Show the generated pre-quote
+        final transcribedText =
+            await _showTranscriptionDialog(recording, response!);
+  
+        if (transcribedText != null && transcribedText.isNotEmpty) {
+          // Navigate to quote creation with the pre-quote
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => CreateQuoteScreen(
+                initialText: transcribedText,
+              ),
             ),
-          ),
+          );
+        }
+      }
+    } catch (e) {
+      setState(() {
+        _isLoading = false;
+      });
+      if (mounted) {
+        print("Error : $e");
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erreur lors du traitement avec l\'IA: $e')),
         );
       }
     }
   }
 
-  Future<String?> _showTranscriptionDialog(AudioFile recording) async {
+  // Méthode pour transcriber l'audio
+  Future<String> _transcribeAudio(AudioFile recording) async {
+    try {
+      // Utilisation de l'API Google Speech-to-Text
+      final file = File(recording.path);
+      final bytes = await file.readAsBytes();
+      final base64Audio = base64Encode(bytes);
+      
+      // Créer la requête pour l'API Speech-to-Text
+      final url = Uri.parse('https://speech.googleapis.com/v1/speech:recognize');
+      final response = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': 'AIzaSyDo4bsxCs53-fFateT3SLf0CigrYf2kC24', // Utilisez la même clé API ou une clé spécifique pour Speech
+        },
+        body: jsonEncode({
+          'config': {
+            'encoding': 'LINEAR16',
+            'sampleRateHertz': 16000,
+            'languageCode': 'fr-FR',
+            'enableAutomaticPunctuation': true,
+            'model': 'default',
+          },
+          'audio': {
+            'content': base64Audio,
+          },
+        }),
+      );
+      
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        String transcription = '';
+        
+        if (data['results'] != null) {
+          for (var result in data['results']) {
+            if (result['alternatives'] != null && result['alternatives'].isNotEmpty) {
+              transcription += result['alternatives'][0]['transcript'] + ' ';
+            }
+          }
+        }
+        
+        return transcription.trim();
+      } else {
+        print('Erreur de transcription: ${response.statusCode} - ${response.body}');
+        
+        // Si la transcription échoue, utilisez une méthode alternative
+        return await _transcribeAudioAlternative(recording);
+      }
+    } catch (e) {
+      print('Exception lors de la transcription: $e');
+      
+      // Si une exception se produit, utilisez une méthode alternative
+      return await _transcribeAudioAlternative(recording);
+    }
+  }
+  
+  // Méthode alternative de transcription (utilisant un autre service)
+  Future<String> _transcribeAudioAlternative(AudioFile recording) async {
+    try {
+      // Tentative avec l'API AssemblyAI (vous devrez vous inscrire pour obtenir une clé API)
+      final file = File(recording.path);
+      final bytes = await file.readAsBytes();
+      
+      // Étape 1: Télécharger le fichier
+      final uploadUrl = Uri.parse('https://api.assemblyai.com/v2/upload');
+      final uploadResponse = await http.post(
+        uploadUrl,
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Authorization': 'YOUR_ASSEMBLY_AI_KEY', // Remplacez par votre clé API
+        },
+        body: bytes,
+      );
+      
+      if (uploadResponse.statusCode == 200) {
+        final uploadData = jsonDecode(uploadResponse.body);
+        final audioUrl = uploadData['upload_url'];
+        
+        // Étape 2: Transcription
+        final transcribeUrl = Uri.parse('https://api.assemblyai.com/v2/transcript');
+        final transcribeResponse = await http.post(
+          transcribeUrl,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'YOUR_ASSEMBLY_AI_KEY', // Remplacez par votre clé API
+          },
+          body: jsonEncode({
+            'audio_url': audioUrl,
+            'language_code': 'fr',
+          }),
+        );
+        
+        if (transcribeResponse.statusCode == 200) {
+          final transcribeData = jsonDecode(transcribeResponse.body);
+          final transcriptId = transcribeData['id'];
+          
+          // Étape 3: Attendre et récupérer la transcription
+          bool completed = false;
+          String transcription = '';
+          
+          while (!completed) {
+            await Future.delayed(const Duration(seconds: 3));
+            
+            final resultUrl = Uri.parse('https://api.assemblyai.com/v2/transcript/$transcriptId');
+            final resultResponse = await http.get(
+              resultUrl,
+              headers: {
+                'Authorization': 'YOUR_ASSEMBLY_AI_KEY', // Remplacez par votre clé API
+              },
+            );
+            
+            if (resultResponse.statusCode == 200) {
+              final resultData = jsonDecode(resultResponse.body);
+              
+              if (resultData['status'] == 'completed') {
+                completed = true;
+                transcription = resultData['text'];
+              } else if (resultData['status'] == 'error') {
+                completed = true;
+                throw Exception('Erreur de transcription: ${resultData['error']}');
+              }
+            }
+          }
+          
+          return transcription;
+        }
+      }
+      
+      // Si tout échoue, retournez un message d'erreur
+      return "La transcription a échoué. Veuillez réessayer ou utiliser une autre méthode.";
+    } catch (e) {
+      print('Exception lors de la transcription alternative: $e');
+      return "La transcription a échoué. Veuillez réessayer ou utiliser une autre méthode.";
+    }
+  }
+
+  Future<String?> _showTranscriptionDialog(
+      AudioFile recording, String aiResponse) async {
     return showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Texte transcrit'),
-        content: SizedBox(
-          width: double.maxFinite,
+        title: const Text('Pre-Quote Generated'),
+        content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Voici le texte transcrit de votre enregistrement :',
+                'Here is the AI-generated pre-quote based on your recording:',
                 style: TextStyle(fontWeight: FontWeight.w500),
               ),
               const SizedBox(height: 16),
@@ -341,17 +644,9 @@ class _AudioRecordingScreenState extends State<AudioRecordingScreen> {
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: Colors.grey[300]!),
                 ),
-                child: const Text(
-                  'Client: Restaurant Le Gourmet\n'
-                  'Adresse: 123 Rue de la Paix, Paris\n'
-                  'Email: contact@legourmet.fr\n\n'
-                  'Services demandés:\n'
-                  '- Équipement de cuisine complet\n'
-                  '- Installation et formation\n'
-                  '- Maintenance 1 an\n\n'
-                  'Budget estimé: 15 000€\n'
-                  'Délai souhaité: 2 mois',
-                  style: TextStyle(fontSize: 14),
+                child: Text(
+                  aiResponse,
+                  style: const TextStyle(fontSize: 14),
                 ),
               ),
             ],
@@ -360,22 +655,11 @@ class _AudioRecordingScreenState extends State<AudioRecordingScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Annuler'),
+            child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(
-              context,
-              'Client: Restaurant Le Gourmet\n'
-              'Adresse: 123 Rue de la Paix, Paris\n'
-              'Email: contact@legourmet.fr\n\n'
-              'Services demandés:\n'
-              '- Équipement de cuisine complet\n'
-              '- Installation et formation\n'
-              '- Maintenance 1 an\n\n'
-              'Budget estimé: 15 000€\n'
-              'Délai souhaité: 2 mois',
-            ),
-            child: const Text('Créer le devis'),
+            onPressed: () => Navigator.pop(context, aiResponse),
+            child: const Text('Create Quote'),
           ),
         ],
       ),
@@ -388,6 +672,11 @@ class _AudioRecordingScreenState extends State<AudioRecordingScreen> {
       appBar: AppBar(
         title: const Text('Enregistrement Audio'),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.list),
+            onPressed: _listAvailableModels,
+            tooltip: 'Lister les modèles',
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _loadRecordings,

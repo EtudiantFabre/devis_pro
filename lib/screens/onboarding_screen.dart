@@ -38,17 +38,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 children: const [
                   _OnboardSlide(
                     title: 'Mode Hors Ligne',
-                    description: 'Créez et gérez vos devis sans Internet. Vos données restent sur votre appareil.',
+                    description:
+                        'Créez et gérez vos devis sans Internet. Vos données restent sur votre appareil.',
                     lottieAsset: 'assets/lottie/offline.json',
                   ),
                   _OnboardSlide(
                     title: 'Export PDF & Partage',
-                    description: 'Générez des PDF professionnels et partagez-les par email ou messagerie.',
+                    description:
+                        'Générez des PDF professionnels et partagez-les par email ou messagerie.',
                     lottieAsset: 'assets/lottie/pdf.json',
                   ),
                   _OnboardSlide(
                     title: 'Premium à venir',
-                    description: 'Synchronisation cloud, analytics avancées, templates… restez à l\'écoute !',
+                    description:
+                        'Synchronisation cloud, analytics avancées, templates… restez à l\'écoute !',
                     lottieAsset: 'assets/lottie/premium.json',
                   ),
                 ],
@@ -64,13 +67,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ),
                   const Spacer(),
                   Row(
-                    children: List.generate(3, (i) => _Dot(active: i == _index)),
+                    children:
+                        List.generate(3, (i) => _Dot(active: i == _index)),
                   ),
                   const Spacer(),
                   ElevatedButton(
                     onPressed: () {
                       if (_index < 2) {
-                        _controller.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+                        _controller.nextPage(
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeOut);
                       } else {
                         _finish();
                       }
@@ -91,7 +97,10 @@ class _OnboardSlide extends StatelessWidget {
   final String title;
   final String description;
   final String lottieAsset;
-  const _OnboardSlide({required this.title, required this.description, required this.lottieAsset});
+  const _OnboardSlide(
+      {required this.title,
+      required this.description,
+      required this.lottieAsset});
 
   @override
   Widget build(BuildContext context) {
@@ -117,7 +126,10 @@ class _OnboardSlide extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             description,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: AppTheme.textSecondary),
+            style: Theme.of(context)
+                .textTheme
+                .bodyLarge
+                ?.copyWith(color: AppTheme.textSecondary),
             textAlign: TextAlign.center,
           ),
         ],
@@ -143,5 +155,3 @@ class _Dot extends StatelessWidget {
     );
   }
 }
-
-
